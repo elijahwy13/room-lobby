@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Prompt Guessing</title>
   <style>
+    *, *::before, *::after { box-sizing: border-box; }
     :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; }
-    body { margin: 0; display: grid; place-items: center; min-height: 100svh; background: #f97316; color: #111827; } /* ORANGE */
+    body { margin: 0; display: grid; place-items: center; min-height: 100svh; background: #f97316; color: #111827; overflow-x: hidden; } /* ORANGE */
     .card { width: min(900px, 95vw); background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 24px; box-shadow: 0 10px 30px rgba(0,0,0,.15); }
     h1 { margin: 0 0 12px; font-size: 22px; }
     .row { display: flex; gap: 12px; flex-wrap: wrap; }
@@ -21,13 +22,65 @@
     .list { display:grid; gap:8px; }
     .li { background:#f9fafb; border:1px dashed #e5e7eb; border-radius:10px; padding:8px 10px; }
     .winner { background:#d1fae5; border-color:#10b981; }
+
+    /* ---- Lively orange court ---- */
+    .court { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+      background: radial-gradient(circle at 50% 20%, #fdba74 0, #f97316 45%, #c2410c 100%); }
+    .seams { position: absolute; left: 50%; top: 50%; width: 170vmax; height: 170vmax; margin: -85vmax 0 0 -85vmax;
+      opacity: .16; animation: spin 90s linear infinite; }
+    .lane { position: absolute; bottom: 0; animation: hop 1.5s cubic-bezier(.3,0,.7,1) infinite alternate; }
+    .lane svg { display: block; width: 100%; animation: spin 5s linear infinite; }
+    .card { position: relative; z-index: 1; border: 3px solid #111827; box-shadow: 0 10px 0 rgba(17,24,39,.85), 0 24px 40px rgba(0,0,0,.25); }
+    h1 { display: flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 900; }
+    h1 svg { width: 30px; height: 30px; animation: dribble .6s cubic-bezier(.3,0,.7,1) infinite alternate; }
+    .pill { background: #111827; color: #fdba74; border-color: #111827; }
+    button { border: 2px solid #111827; font-weight: 700; font-size: 15px; box-shadow: 0 3px 0 #111827; transition: transform .08s, box-shadow .08s; background: #c2410c; }
+    button:active { transform: translateY(3px); box-shadow: none; }
+    button:disabled { opacity: .7; }
+    #hostControls button { background: #111827; box-shadow: none; }
+    #statusLine { padding: 12px 14px; border-radius: 12px; font-weight: 800; background: #ffedd5; border: 2px solid #fb923c; }
+    #statusLine[data-phase="guessing"] { background: #fef08a; border-color: #ca8a04; }
+    #statusLine[data-phase="revealed"] { background: #bbf7d0; border-color: #16a34a; }
+    .pop { animation: pop .45s cubic-bezier(.2,1.6,.4,1); }
+    #promptText { font-size: 20px; font-weight: 800; background: #fff7ed; border: 2px solid #fdba74; }
+    #answerText { font-size: 20px; font-weight: 800; background: #dcfce7; border: 2px solid #16a34a; }
+    #players .li, #leaderboard .li { display: flex; align-items: center; gap: 10px; font-weight: 600; overflow-wrap: anywhere; }
+    .jersey { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 900; }
+    .tag { margin-left: auto; flex: none; font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: #111827; color: #fff; }
+    .asking { background: #ffedd5; border: 2px solid #ea580c; }
+    .confetti { position: fixed; top: -20px; z-index: 5; width: 10px; height: 16px; border-radius: 2px; pointer-events: none; animation: fall linear forwards; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes hop { from { transform: translateY(0); } to { transform: translateY(-38vh); } }
+    @keyframes dribble { from { transform: translateY(3px) scaleY(.92); } to { transform: translateY(-7px); } }
+    @keyframes pop { from { transform: scale(.85); } to { transform: scale(1); } }
+    @keyframes fall { to { transform: translate(var(--dx), 110vh) rotate(720deg); } }
+    /* Phones: drop the big white card so the court shows through */
+    @media (max-width: 899px) {
+      .card { background: none; border: 0; box-shadow: none; padding: 16px 0 90px; align-self: start; }
+      .grid > .col { border: 3px solid #111827; border-radius: 16px; box-shadow: 0 6px 0 rgba(17,24,39,.85); }
+      .grid { gap: 22px; margin-top: 10px; }
+      h1 { font-size: 21px; margin: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { .seams, .lane, .lane svg, h1 svg, .pop { animation: none; } }
   </style>
   <script src="/socket.io/socket.io.js"></script>
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="ball" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="46" fill="#ea580c" stroke="#111827" stroke-width="5" />
+      <path d="M50 4v92M4 50h92M18 17c20 18 20 48 0 66M82 17c-20 18-20 48 0 66" fill="none" stroke="#111827" stroke-width="4" />
+    </symbol>
+  </svg>
+  <div class="court" aria-hidden="true">
+    <svg class="seams" viewBox="0 0 100 100"><path d="M50 0v100M0 50h100M14 14c24 20 24 52 0 72M86 14c-24 20-24 52 0 72" fill="none" stroke="#111827" stroke-width=".7" /></svg>
+    <div class="lane" style="left:3%; width:64px;"><svg viewBox="0 0 100 100"><use href="#ball" /></svg></div>
+    <div class="lane" style="right:5%; width:84px; animation-duration:1.9s; animation-delay:-.7s;"><svg viewBox="0 0 100 100"><use href="#ball" /></svg></div>
+    <div class="lane" style="left:46%; width:46px; animation-duration:1.2s; animation-delay:-.4s;"><svg viewBox="0 0 100 100"><use href="#ball" /></svg></div>
+  </div>
   <div class="card">
     <div class="row" style="justify-content:space-between; align-items:center;">
-      <h1>Prompt Guessing</h1>
+      <h1><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#ball" /></svg>Prompt Guessing</h1>
       <div>Room <span class="pill" id="roomCode">----</span></div>
     </div>
 
@@ -109,12 +162,43 @@
     let you = null;
     let state = null;
 
+    const JERSEYS = ['#1d4ed8', '#b91c1c', '#15803d', '#7e22ce', '#0f766e', '#be185d', '#a16207', '#334155'];
+    function jersey(name, i) {
+      const d = document.createElement('span');
+      d.className = 'jersey'; d.style.background = JERSEYS[i % JERSEYS.length];
+      d.textContent = ([...name][0] || '?').toUpperCase();
+      return d;
+    }
+    function tag(text) {
+      const d = document.createElement('span'); d.className = 'tag'; d.textContent = text; return d;
+    }
+    function confetti() {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const colors = ['#fde047', '#22c55e', '#3b82f6', '#ec4899', '#ffffff', '#111827'];
+      for (let i = 0; i < 60; i++) {
+        const c = document.createElement('div');
+        c.className = 'confetti';
+        c.style.left = Math.random() * 100 + 'vw';
+        c.style.background = colors[i % colors.length];
+        c.style.setProperty('--dx', (Math.random() * 120 - 60) + 'px');
+        c.style.animationDuration = 1.8 + Math.random() * 1.6 + 's';
+        c.style.animationDelay = Math.random() * .4 + 's';
+        c.onanimationend = () => c.remove();
+        document.body.appendChild(c);
+      }
+    }
+    let lastPhase = null;
+
     function renderPlayers(players) {
       const list = $('players'); list.innerHTML = '';
-      (players || []).forEach(p => {
+      (players || []).forEach((p, i) => {
         const d = document.createElement('div');
         d.className = 'li';
-        d.textContent = p.name + (p.isHost ? ' · HOST' : '');
+        d.append(jersey(p.name, i), p.name);
+        if (p.isHost) d.append(tag('HOST'));
+        if (state && p.id === state.currentTurnId && state.phase !== 'revealed') {
+          d.classList.add('asking'); d.append(tag('🎤 ASKING'));
+        }
         list.appendChild(d);
       });
     }
@@ -125,7 +209,8 @@
         const d = document.createElement('div');
         d.className = 'li';
         if (lastWinners && lastWinners.includes(name)) d.classList.add('winner');
-        d.textContent = `${name}: ${score} pt${score === 1 ? '' : 's'}`;
+        const place = entries.findIndex(e => e.score === score); // ties share a medal
+        d.append(['🥇', '🥈', '🥉'][place] || `${place + 1}.`, ` ${name}: ${score} pt${score === 1 ? '' : 's'}`);
         list.appendChild(d);
       });
     }
@@ -159,14 +244,25 @@
 
       // Status line
       let status = '';
-      if (state.phase === 'idle') status = 'Waiting to start…';
-      if (state.phase === 'choosing') status = 'Host picked a random player. Waiting for their prompt…';
-      if (state.phase === 'guessing') status = 'Prompt set! Everyone enter your guess.';
+      if (state.phase === 'idle') status = '🏀 Waiting for tip-off…';
+      if (state.phase === 'choosing') {
+        const asker = (state.players || []).find(p => p.id === state.currentTurnId);
+        status = meIsChooser ? '🎤 You have the ball! Ask your question.' : asker ? `🎤 ${asker.name} has the ball…` : 'Waiting for the next turn…';
+      };
+      if (state.phase === 'guessing') status = '🎯 Your shot! Enter a guess.';
       if (state.phase === 'revealed') {
         const winners = (state.lastWinners || []).join(', ') || 'No winners';
-        status = `Revealed! Closest: ${winners}.`;
+        status = `🏆 Closest: ${winners}!`;
       }
-      $('statusLine').textContent = status;
+      const line = $('statusLine');
+      line.textContent = status;
+      line.dataset.phase = state.phase;
+      if (state.phase !== lastPhase) {
+        line.classList.remove('pop'); void line.offsetWidth; line.classList.add('pop');
+        // lastPhase is empty right after loading, so a refresh doesn't replay it
+        if (lastPhase && state.phase === 'revealed' && (state.lastWinners || []).length) confetti();
+        lastPhase = state.phase;
+      }
 
       // Host controls
       $('hostControls').style.display = host ? '' : 'none';
@@ -220,8 +316,10 @@
       const t = $('promptInput').value.trim();
       if (!t) return;
       $('submitPromptBtn').disabled = true;
+      $('submitPromptBtn').textContent = 'Asking the Wizard…';
       socket.emit('game:setPrompt', t, (ok, msg) => {
         $('submitPromptBtn').disabled = false;
+        $('submitPromptBtn').textContent = 'Submit';
         if (ok) $('promptInput').value = '';
         else alert(msg || 'Could not set prompt');
       });
