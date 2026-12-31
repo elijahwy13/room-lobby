@@ -106,8 +106,8 @@ function leaderboardArray(room) {
   return arr;
 }
 
-// Keep every finished round so players can look back at all the guesses
-function saveRound(room) {
+// Everyone's guess for the round just scored, closest first
+function saveResults(room) {
   const g = room.game;
   const off = (guess) => Number(Math.abs(guess - g.targetValue).toFixed(4));
   const guesses = Array.from(g.guesses.entries())
@@ -116,8 +116,7 @@ function saveRound(room) {
   const missed = roomPlayersArray(room)
     .filter(p => !g.guesses.has(p.id) && !(g.manual && p.id === g.currentTurnId))
     .map(p => p.name);
-  room.roundCount = (room.roundCount || 0) + 1;
-  room.history = [...(room.history || []), { round: room.roundCount, prompt: g.prompt, answer: g.answerText, guesses, missed }].slice(-50);
+  room.results = { guesses, missed };
 }
 
 function emitGameState(code) {
@@ -143,7 +142,7 @@ function emitGameState(code) {
     canTypeAnswer: g.canTypeAnswer,
     manual: g.manual,
     darkMode: !!room.darkMode,
-    history: room.history || [],
+    results: g.revealed ? room.results : null,
     prompt: g.prompt,
     targetValue: g.revealed ? g.targetValue : null, // hide until reveal
     answerText: g.revealed ? g.answerText : (g.phase === 'guessing' ? 'Answer locked. Guess now!' : ''),
@@ -485,7 +484,7 @@ io.on('connection', (socket) => {
       g.phase = 'revealed';
       g.revealed = true;
       g.lastWinners = [];
-      saveRound(room);
+      saveResults(room);
       emitGameState(code);
       return;
     }
@@ -507,7 +506,7 @@ io.on('connection', (socket) => {
     g.phase = 'revealed';
     g.revealed = true;
     g.lastWinners = winners;
-    saveRound(room);
+    saveResults(room);
 
     emitGameState(code);
   });
