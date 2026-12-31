@@ -108,7 +108,7 @@
       <div>Room <span class="pill" id="roomCode">----</span></div>
     </div>
 
-    <div id="darkBanner">😈 DARK MODE: ask anything</div>
+    <div id="darkBanner">DARK MODE: ask anything</div>
     <div class="grid">
       <div class="col">
         <div class="muted" style="margin-bottom:6px;">Status</div>
@@ -120,7 +120,7 @@
             <button id="startRoundBtn">Start Round (random player)</button>
             <button id="nextTurnBtn">Next Turn</button>
             <button id="revealBtn">Reveal & Score</button>
-            <button id="darkBtn" aria-pressed="false">😈 Dark Mode: Off</button>
+            <button id="darkBtn" aria-pressed="false">Dark Mode: Off</button>
           </div>
           <!-- removed the flow helper line -->
         </div>
@@ -305,7 +305,7 @@
       $('chooserControls').style.display = (meIsChooser && state.isAcceptingPrompt) ? '' : 'none';
       const dark = !!state.darkMode;
       document.body.classList.toggle('dark', dark);
-      $('darkBtn').textContent = `😈 Dark Mode: ${dark ? 'On' : 'Off'}`;
+      $('darkBtn').textContent = `Dark Mode: ${dark ? 'On' : 'Off'}`;
       $('darkBtn').setAttribute('aria-pressed', dark);
       $('promptRules').textContent = dark
         ? 'Ask anything, as long as the answer is a number:'
