@@ -151,7 +151,7 @@
       $('roomCode').textContent = meta.code;
 
       const meIsChooser = you && state.currentTurnId === you.id;
-      const host = you?.isHost;
+      const host = !!you && (state.players || []).some(p => p.id === you.id && p.isHost);
 
       // Status line
       let status = '';

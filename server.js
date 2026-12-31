@@ -337,7 +337,8 @@ io.on('connection', (socket) => {
       const result = await fetchNumericAnswer(prompt);
 
       if (!result || result.value == null || !Number.isFinite(result.value)) {
-        g.phase = 'choosing'; // stay in choosing so host can try again
+        g.phase = 'choosing'; // stay in choosing so the chooser can try again
+        if (g.currentTurnId === socket.id) { g.isAcceptingPrompt = true; g.prompt = ''; }
         g.answerText = 'No numeric answer found.';
         g.targetValue = null;
         emitGameState(code);
@@ -355,6 +356,7 @@ io.on('connection', (socket) => {
     } catch (e) {
       console.error('fetchNumericAnswer error:', e);
       g.phase = 'choosing';
+      if (g.currentTurnId === socket.id) { g.isAcceptingPrompt = true; g.prompt = ''; }
       emitGameState(code);
       return ack?.(false, 'Error fetching answer.');
     }
