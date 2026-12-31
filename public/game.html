@@ -261,6 +261,7 @@
         line.classList.remove('pop'); void line.offsetWidth; line.classList.add('pop');
         // lastPhase is empty right after loading, so a refresh doesn't replay it
         if (lastPhase && state.phase === 'revealed' && (state.lastWinners || []).length) confetti();
+        if (state.phase === 'guessing') { $('guessInput').value = ''; $('guessMsg').textContent = ''; } // new question, fresh box
         lastPhase = state.phase;
       }
 
