@@ -153,11 +153,30 @@ function emitGameState(code) {
   });
 }
 
-function pickRandomPlayerId(room) {
-  const arr = roomPlayersArray(room);
-  if (arr.length === 0) return null;
-  const idx = Math.floor(Math.random() * arr.length);
-  return arr[idx].id;
+// Everyone asks once, in a random order, then it repeats in that same order.
+// Tracked by name, since a refresh or a locked phone gives a player a new socket id.
+function nextAskerId(room) {
+  const here = new Map(); // key -> socket id
+  for (const p of room.players.values()) {
+    let key = p.name.toLowerCase();
+    for (let n = 2; here.has(key); n++) key = `${p.name.toLowerCase()}#${n}`; // two players, same name
+    here.set(key, p.id);
+  }
+  const order = room.turnOrder || [];
+  const fresh = [...here.keys()].filter(key => !order.includes(key));
+  for (let i = fresh.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [fresh[i], fresh[j]] = [fresh[j], fresh[i]];
+  }
+  if (order.length === 0) room.lastAsker = null;
+  room.turnOrder = [...order, ...fresh]; // late joiners go to the end
+
+  const start = room.turnOrder.indexOf(room.lastAsker) + 1;
+  for (let i = 0; i < room.turnOrder.length; i++) {
+    const key = room.turnOrder[(start + i) % room.turnOrder.length];
+    if (here.has(key)) { room.lastAsker = key; return here.get(key); } // skip anyone who left
+  }
+  return null;
 }
 
 // -------------------- OpenAI numeric answer (robust) --------------------
@@ -330,7 +349,7 @@ io.on('connection', (socket) => {
     emitGameState(code);
   });
 
-  // Host: start a round -> random chooser
+  // Host: shuffle the order and start with whoever is first
   socket.on('game:startRound', () => {
     const code = socket.data.code; const room = rooms.get(code);
     if (!room) return;
@@ -338,7 +357,8 @@ io.on('connection', (socket) => {
 
     const g = room.game;
     g.phase = 'choosing';
-    g.currentTurnId = pickRandomPlayerId(room);
+    room.turnOrder = [];     // new shuffled order
+    g.currentTurnId = nextAskerId(room);
     g.isAcceptingPrompt = !!g.currentTurnId;
     g.prompt = '';
     g.targetValue = null;
@@ -351,7 +371,7 @@ io.on('connection', (socket) => {
     emitGameState(code);
   });
 
-  // Host: next turn (fresh chooser)
+  // Host: next turn -> next person in the order
   socket.on('game:nextTurn', () => {
     const code = socket.data.code; const room = rooms.get(code);
     if (!room) return;
@@ -359,7 +379,7 @@ io.on('connection', (socket) => {
 
     const g = room.game;
     g.phase = 'choosing';
-    g.currentTurnId = pickRandomPlayerId(room);
+    g.currentTurnId = nextAskerId(room);
     g.isAcceptingPrompt = !!g.currentTurnId;
     g.prompt = '';
     g.targetValue = null;
