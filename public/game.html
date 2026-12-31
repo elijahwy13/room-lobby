@@ -48,10 +48,14 @@
 
         <!-- Chooser controls -->
         <div id="chooserControls" style="display:none;">
-          <div class="muted" style="margin-bottom:6px;">You're up! Enter a prompt (aim for a numeric answer):</div>
+          <div class="muted" style="margin-bottom:6px;">You're up! Enter a prompt (a stat question with a number for an answer):</div>
           <div class="row">
             <input id="promptInput" placeholder='e.g., "gerald green career ppg"' />
             <button id="submitPromptBtn">Submit</button>
+          </div>
+          <div class="row" id="manualBox" style="display:none; margin-top:10px;">
+            <input id="answerInput" type="number" step="any" placeholder="Or type the answer yourself" />
+            <button id="submitAnswerBtn">Use My Answer</button>
           </div>
           <div class="muted" id="chooserHint" style="margin-top:6px;"></div>
         </div>
@@ -169,7 +173,9 @@
 
       // Chooser controls only when it's their turn and prompt is being accepted
       $('chooserControls').style.display = (meIsChooser && state.isAcceptingPrompt) ? '' : 'none';
-      $('chooserHint').textContent = 'Try prompts that produce a numeric answer (ppg, age, population, distance, etc.).';
+      $('chooserHint').textContent = 'Real stat questions only (career ppg, season threes, rings, draft pick, etc.).';
+
+      $('manualBox').style.display = state.canTypeAnswer ? '' : 'none';
 
       // Prompt visibility
       const hasPrompt = !!(state.prompt && state.prompt.length);
@@ -183,7 +189,7 @@
         : '';
 
       // Guess controls during guessing phase
-      $('guessControls').style.display = (state.phase === 'guessing') ? '' : 'none';
+      $('guessControls').style.display = (state.phase === 'guessing' && !(state.manual && meIsChooser)) ? '' : 'none';
 
       // Render guesses anonymously until reveal
       renderGuessesAnon(state.guessesByName, state.revealed);
@@ -218,6 +224,17 @@
         $('submitPromptBtn').disabled = false;
         if (ok) $('promptInput').value = '';
         else alert(msg || 'Could not set prompt');
+      });
+    };
+
+    // Backup: chooser types the answer when the AI fails
+    $('submitAnswerBtn').onclick = () => {
+      const prompt = $('promptInput').value.trim();
+      const raw = $('answerInput').value.trim();
+      if (!prompt || !raw || !Number.isFinite(Number(raw))) { alert('Enter your question and a number for the answer'); return; }
+      socket.emit('game:setAnswer', { prompt, value: Number(raw) }, (ok, msg) => {
+        if (ok) { $('promptInput').value = ''; $('answerInput').value = ''; }
+        else alert(msg || 'Could not set answer');
       });
     };
 
