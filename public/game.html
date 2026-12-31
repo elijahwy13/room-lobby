@@ -184,6 +184,15 @@
       meta = { name, code, isHost: false }; sessionStorage.setItem('roomMeta', JSON.stringify(meta));
     }
 
+    // Tells the server it's still you after your phone locks or Safari closes the page
+    function playerId() {
+      try {
+        let id = sessionStorage.getItem('playerId');
+        if (!id) { id = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('playerId', id); }
+        return id;
+      } catch { return null; }
+    }
+
     const socket = io({ transports: ['websocket','polling'], path: '/socket.io' });
     let you = null;
     let state = null;
@@ -231,12 +240,12 @@
 
     function renderLeaderboard(entries, lastWinners) {
       const list = $('leaderboard'); list.innerHTML = '';
-      (entries || []).forEach(({ name, score }) => {
+      (entries || []).forEach(({ name, score, away }) => {
         const d = document.createElement('div');
         d.className = 'li';
         if (lastWinners && lastWinners.includes(name)) d.classList.add('winner');
         const place = entries.findIndex(e => e.score === score); // ties share a medal
-        d.append(['🥇', '🥈', '🥉'][place] || `${place + 1}.`, ` ${name}: ${score} pt${score === 1 ? '' : 's'}`);
+        d.append(['🥇', '🥈', '🥉'][place] || `${place + 1}.`, ` ${name}: ${score} pt${score === 1 ? '' : 's'}${away ? ' (away)' : ''}`);
         list.appendChild(d);
       });
     }
@@ -336,7 +345,9 @@
     }
 
     socket.on('connect', () => {
-      socket.emit('room:join', { code: meta.code, name: meta.name, host: !!meta.isHost }, (resp) => {
+      $('submitPromptBtn').disabled = false; // in case we dropped while waiting for an answer
+      $('submitPromptBtn').textContent = 'Submit';
+      socket.emit('room:join', { code: meta.code, name: meta.name, host: !!meta.isHost, pid: playerId() }, (resp) => {
         if (!resp?.ok) { alert(resp?.error || 'Join failed'); window.location.href = '/'; return; }
         you = resp.you;
         socket.emit('game:sync');

@@ -103,6 +103,15 @@
       const $ = (id) => document.getElementById(id);
       const socket = io({ transports: ['websocket','polling'], path: '/socket.io' });
 
+      // Tells the server it's still you after your phone locks or Safari closes the page
+      function playerId() {
+        try {
+          let id = sessionStorage.getItem('playerId');
+          if (!id) { id = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('playerId', id); }
+          return id;
+        } catch { return null; }
+      }
+
       let you = null;
       let currentCode = null;
       window.currentCode = null;
@@ -138,10 +147,11 @@
           if (!res.ok) throw new Error('Failed to create room');
           const { code } = await res.json();
 
-          socket.emit('room:join', { code, name, host: true }, (resp) => {
+          socket.emit('room:join', { code, name, host: true, pid: playerId() }, (resp) => {
             if (!resp?.ok) return setError(resp?.error || 'Join failed');
             you = resp.you;
             showLobby(code);
+            rememberName(name);
           });
         } catch (e) {
           console.error(e);
@@ -157,10 +167,12 @@
         if (!name) return setError('Enter a display name');
         if (code.length !== 4) return setError('Room code must be 4 letters');
 
-        socket.emit('room:join', { code, name }, (resp) => {
+        socket.emit('room:join', { code, name, pid: playerId() }, (resp) => {
           if (!resp?.ok) return setError(resp?.error || 'Join failed');
           you = resp.you;
           showLobby(code);
+          rememberName(name);
+          if (resp.started) goToGame();
         });
       };
 
@@ -171,11 +183,27 @@
         renderPlayers(players);
       });
 
-      socket.on('room:started', () => {
+      // Back in the lobby after leaving Safari: rejoin, or catch up if the game already started
+      socket.on('connect', () => {
+        if (!currentCode) return;
+        socket.emit('room:join', { code: currentCode, name: you.name, pid: playerId() }, (resp) => {
+          if (!resp?.ok) { $('lobby').style.display = 'none'; $('prejoin').style.display = ''; currentCode = null; return setError(resp?.error || 'Join failed'); }
+          setError('');
+          you = resp.you;
+          showLobby(currentCode);
+          if (resp.started) goToGame();
+        });
+      });
+
+      function rememberName(name) { try { localStorage.setItem('playerName', name); } catch {} }
+      try { $('name').value = localStorage.getItem('playerName') || ''; } catch {}
+
+      socket.on('room:started', goToGame);
+      function goToGame() {
         const meta = { code: currentCode, name: you?.name || 'Player', isHost: !!you?.isHost };
         try { sessionStorage.setItem('roomMeta', JSON.stringify(meta)); } catch {}
         window.location.href = '/game.html';
-      });
+      }
 
       socket.on('connect_error', (e) => {
         console.error('Socket connect error:', e);

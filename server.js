@@ -42,7 +42,7 @@ app.get('/health', (_req, res) => res.status(200).send('ok'));
 // -------------------- Room store --------------------
 // code -> { players: Map(socketId -> {id, name}), hostId, game, scores: Map(socketId -> points), cleanupTimer? }
 const rooms = new Map();
-const ROOM_TTL_MS = 2 * 60 * 1000; // don't delete rooms immediately when everyone navigates
+const ROOM_TTL_MS = 30 * 60 * 1000; // keep an empty room a while so everyone can come back
 
 function scheduleRoomCleanup(code) {
   const room = rooms.get(code);
@@ -64,7 +64,7 @@ function genCode() {
 app.post('/api/rooms', (_req, res) => {
   let code = genCode();
   while (rooms.has(code)) code = genCode();
-  rooms.set(code, { players: new Map(), hostId: null, game: newGameState(), scores: new Map() });
+  rooms.set(code, { players: new Map(), hostId: null, game: newGameState(), scores: new Map(), away: new Map() });
   res.json({ code });
 });
 
@@ -89,6 +89,36 @@ function roomPlayersArray(room) {
   return Array.from(room.players.values());
 }
 
+// Name for a socket id, including people who left
+function nameOf(room, sid) {
+  return (room.players.get(sid) || room.away.get(sid))?.name || 'Player';
+}
+
+// Find who this is if they were here before: the same browser tab, or else someone who left with the same name
+function findReturning(room, socketId, name, pid) {
+  const all = [...room.away.values(), ...room.players.values()].filter(p => p.id !== socketId);
+  return (pid && all.find(p => p.pid === pid))
+    || [...room.away.values()].find(p => p.name.toLowerCase() === name.toLowerCase());
+}
+
+// A returning player has a new socket id: move their points, guess, turn and host spot over to it
+function restorePlayer(room, old, newId) {
+  const g = room.game;
+  const hadTurn = g.currentTurnId === old.id || (old.turnIn === g && g.currentTurnId === null);
+  for (const map of [room.scores, g.guesses]) {
+    if (map.has(old.id)) { map.set(newId, map.get(old.id)); map.delete(old.id); }
+  }
+  g.lastWinners = g.lastWinners.map(id => (id === old.id ? newId : id));
+  if (hadTurn) {
+    g.currentTurnId = newId;
+    if (g.phase === 'choosing') { g.isAcceptingPrompt = true; g.prompt = ''; }
+  }
+  if (room.hostId === old.id || old.wasHost) room.hostId = newId;
+
+  room.away.delete(old.id);
+  if (room.players.delete(old.id)) io.sockets.sockets.get(old.id)?.disconnect(true); // dead connection we hadn't noticed yet
+}
+
 function broadcastRoom(code) {
   const room = rooms.get(code);
   if (!room) return;
@@ -99,8 +129,7 @@ function broadcastRoom(code) {
 function leaderboardArray(room) {
   const arr = [];
   for (const [sid, score] of room.scores.entries()) {
-    const name = room.players.get(sid)?.name || '(left)';
-    arr.push({ name, score });
+    arr.push({ name: nameOf(room, sid), score, away: !room.players.has(sid) });
   }
   arr.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   return arr;
@@ -111,7 +140,7 @@ function saveResults(room) {
   const g = room.game;
   const off = (guess) => Number(Math.abs(guess - g.targetValue).toFixed(4));
   const guesses = Array.from(g.guesses.entries())
-    .map(([sid, guess]) => ({ name: room.players.get(sid)?.name || '(left)', guess, off: off(guess), won: g.lastWinners.includes(sid) }))
+    .map(([sid, guess]) => ({ name: nameOf(room, sid), guess, off: off(guess), won: g.lastWinners.includes(sid) }))
     .sort((a, b) => a.off - b.off);
   const missed = roomPlayersArray(room)
     .filter(p => !g.guesses.has(p.id) && !(g.manual && p.id === g.currentTurnId))
@@ -127,12 +156,12 @@ function emitGameState(code) {
 
   const guessesByName = Object.fromEntries(
     Array.from(g.guesses.entries()).map(([sid, val]) => {
-      const name = room.players.get(sid)?.name || 'Player';
+      const name = nameOf(room, sid);
       return [name, val];
     })
   );
 
-  const winnerNames = g.lastWinners.map(sid => room.players.get(sid)?.name || 'Player');
+  const winnerNames = g.lastWinners.map(sid => nameOf(room, sid));
 
   io.to(code).emit('game:state', {
     players,
@@ -307,7 +336,7 @@ function extractFirstNumber(text) {
 // -------------------- Socket handlers --------------------
 io.on('connection', (socket) => {
   // Join room
-  socket.on('room:join', ({ code, name, host = false }, ack) => {
+  socket.on('room:join', ({ code, name, host = false, pid = null }, ack) => {
     code = (code || '').toUpperCase();
     const room = rooms.get(code);
     if (!room) return ack?.({ ok: false, error: 'Room not found' });
@@ -317,13 +346,16 @@ io.on('connection', (socket) => {
     socket.data.code = code;
     socket.data.name = name.trim();
 
-    const player = { id: socket.id, name: socket.data.name };
+    const player = { id: socket.id, name: socket.data.name, pid: typeof pid === 'string' ? pid : null };
+    const old = findReturning(room, socket.id, player.name, player.pid);
+    if (old) restorePlayer(room, old, socket.id);
     room.players.set(socket.id, player);
     if (room.cleanupTimer) { clearTimeout(room.cleanupTimer); room.cleanupTimer = null; }
     if (!room.hostId || host) room.hostId = socket.id;
+    if (room.hostId === socket.id) for (const p of room.away.values()) p.wasHost = false; // only one host to give back
 
     broadcastRoom(code);
-    return ack?.({ ok: true, code, you: { id: socket.id, name: player.name, isHost: socket.id === room.hostId } });
+    return ack?.({ ok: true, code, started: !!room.started, you: { id: socket.id, name: player.name, isHost: socket.id === room.hostId } });
   });
 
   // Lobby -> Game navigation
@@ -332,6 +364,7 @@ io.on('connection', (socket) => {
     if (!room) return;
     if (room.hostId !== socket.id) return; // host only
     room.game = newGameState(); // reset round state, keep scores
+    room.started = true;
     io.to(code).emit('room:started');
   });
 
@@ -358,6 +391,7 @@ io.on('connection', (socket) => {
     const g = room.game;
     g.phase = 'choosing';
     room.turnOrder = [];     // new shuffled order
+    for (const p of room.away.values()) p.turnIn = null; // their turn is over
     g.currentTurnId = nextAskerId(room);
     g.isAcceptingPrompt = !!g.currentTurnId;
     g.prompt = '';
@@ -379,6 +413,7 @@ io.on('connection', (socket) => {
 
     const g = room.game;
     g.phase = 'choosing';
+    for (const p of room.away.values()) p.turnIn = null; // their turn is over
     g.currentTurnId = nextAskerId(room);
     g.isAcceptingPrompt = !!g.currentTurnId;
     g.prompt = '';
@@ -536,7 +571,14 @@ io.on('connection', (socket) => {
     const code = socket.data.code; if (!code) return;
     const room = rooms.get(code); if (!room) return;
 
+    const player = room.players.get(socket.id);
+    if (!player) return; // already back on a new connection
     room.players.delete(socket.id);
+    room.away.set(socket.id, {
+      ...player,
+      wasHost: room.hostId === socket.id,
+      turnIn: room.game.currentTurnId === socket.id ? room.game : null,
+    });
 
     if (room.hostId === socket.id) {
       const next = room.players.keys().next();
