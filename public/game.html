@@ -56,11 +56,31 @@
     @keyframes fall { to { transform: translate(var(--dx), 110vh) rotate(720deg); } }
     /* Phones: drop the big white card so the court shows through */
     @media (max-width: 899px) {
-      .card { background: none; border: 0; box-shadow: none; padding: 16px 0 90px; align-self: start; }
+      .card, body.dark .card { background: none; border: 0; box-shadow: none; padding: 16px 0 90px; align-self: start; }
       .grid > .col { border: 3px solid #111827; border-radius: 16px; box-shadow: 0 6px 0 rgba(17,24,39,.85); }
+      body.dark .grid > .col { border-color: #a855f7; box-shadow: 0 6px 0 #3b0764; }
       .grid { gap: 22px; margin-top: 10px; }
       h1 { font-size: 21px; margin: 0; }
     }
+    /* ---- Dark mode: any question goes ---- */
+    #darkBanner { display: none; margin: 12px 0 14px; padding: 10px 14px; border-radius: 12px; font-weight: 800; text-align: center;
+      background: #7e22ce; color: #fff; border: 2px solid #d8b4fe; }
+    body.dark { background: #0b0714; color: #f3e8ff; }
+    .dark #darkBanner { display: block; }
+    .dark .court { background: radial-gradient(circle at 50% 15%, #581c87 0, #1e0b36 50%, #07030d 100%); }
+    .dark .seams path { stroke: #e9d5ff; }
+    .dark .card { background: #150c24; border-color: #a855f7; box-shadow: 0 10px 0 #3b0764, 0 24px 60px rgba(168,85,247,.35); }
+    .dark .col { background: #1c1230; border-color: #4c1d95; }
+    .dark .muted { color: #c4b5fd; }
+    .dark .li, .dark #promptText { background: #2a1b45; border-color: #6d28d9; }
+    .dark .asking { background: #4c1d95; border-color: #d8b4fe; }
+    .dark .winner, .dark #answerText { background: #14532d; border-color: #4ade80; }
+    .dark input { background: #0f0819; color: #f3e8ff; border-color: #7c3aed; }
+    .dark button { background: #7e22ce; border-color: #d8b4fe; box-shadow: 0 3px 0 #3b0764; }
+    .dark #hostControls button { background: #3b0764; box-shadow: none; }
+    .dark #statusLine { background: #3b0764; border-color: #a855f7; }
+    .dark #statusLine[data-phase="guessing"] { background: #713f12; border-color: #facc15; }
+    .dark #statusLine[data-phase="revealed"] { background: #14532d; border-color: #4ade80; }
     @media (prefers-reduced-motion: reduce) { .seams, .lane, .lane svg, h1 svg, .pop { animation: none; } }
   </style>
   <script src="/socket.io/socket.io.js"></script>
@@ -84,6 +104,7 @@
       <div>Room <span class="pill" id="roomCode">----</span></div>
     </div>
 
+    <div id="darkBanner">😈 DARK MODE: ask anything</div>
     <div class="grid">
       <div class="col">
         <div class="muted" style="margin-bottom:6px;">Status</div>
@@ -95,13 +116,14 @@
             <button id="startRoundBtn">Start Round (random player)</button>
             <button id="nextTurnBtn">Next Turn</button>
             <button id="revealBtn">Reveal & Score</button>
+            <button id="darkBtn" aria-pressed="false">😈 Dark Mode: Off</button>
           </div>
           <!-- removed the flow helper line -->
         </div>
 
         <!-- Chooser controls -->
         <div id="chooserControls" style="display:none;">
-          <div class="muted" style="margin-bottom:6px;">You're up! Enter a prompt (a stat question with a number for an answer):</div>
+          <div class="muted" style="margin-bottom:6px;">You're up! <span id="promptRules"></span></div>
           <div class="row">
             <input id="promptInput" placeholder='e.g., "gerald green career ppg"' />
             <button id="submitPromptBtn">Submit</button>
@@ -270,7 +292,17 @@
 
       // Chooser controls only when it's their turn and prompt is being accepted
       $('chooserControls').style.display = (meIsChooser && state.isAcceptingPrompt) ? '' : 'none';
-      $('chooserHint').textContent = 'Real stat questions only (career ppg, season threes, rings, draft pick, etc.).';
+      const dark = !!state.darkMode;
+      document.body.classList.toggle('dark', dark);
+      $('darkBtn').textContent = `😈 Dark Mode: ${dark ? 'On' : 'Off'}`;
+      $('darkBtn').setAttribute('aria-pressed', dark);
+      $('promptRules').textContent = dark
+        ? 'Ask anything, as long as the answer is a number:'
+        : 'Enter a prompt (a stat question with a number for an answer):';
+      $('promptInput').placeholder = dark ? 'e.g., "year tom cruise was born"' : 'e.g., "gerald green career ppg"';
+      $('chooserHint').textContent = dark
+        ? 'Wingspans, shoe sizes, Tom Cruise… anything goes.'
+        : 'Real stat questions only (career ppg, season threes, rings, draft pick, etc.).';
 
       $('manualBox').style.display = state.canTypeAnswer ? '' : 'none';
 
@@ -310,6 +342,7 @@
     // Host buttons
     $('startRoundBtn').onclick = () => socket.emit('game:startRound');
     $('nextTurnBtn').onclick = () => socket.emit('game:nextTurn');
+    $('darkBtn').onclick = () => socket.emit('game:setDarkMode', !state?.darkMode);
     $('revealBtn').onclick = () => socket.emit('game:revealAndScore');
 
     // Chooser submits prompt
