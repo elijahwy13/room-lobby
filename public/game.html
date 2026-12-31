@@ -62,6 +62,13 @@
       .grid { gap: 22px; margin-top: 10px; }
       h1 { font-size: 21px; margin: 0; }
     }
+    #history summary { cursor: pointer; font-weight: 700; overflow-wrap: anywhere; }
+    #history p { margin: 8px 0; font-weight: 700; }
+    .guessRow { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; overflow-wrap: anywhere; }
+    .guessRow.li { padding: 8px 10px; }
+    .guessRow.won { font-weight: 800; }
+    .guessRow span:last-child { flex: none; }
+
     /* ---- Dark mode: any question goes ---- */
     #darkBanner { display: none; margin: 12px 0 14px; padding: 10px 14px; border-radius: 12px; font-weight: 800; text-align: center;
       background: #7e22ce; color: #fff; border: 2px solid #d8b4fe; }
@@ -165,6 +172,11 @@
 
         <div class="muted" style="margin-bottom:6px;">Leaderboard</div>
         <div id="leaderboard" class="list"></div>
+
+        <div id="historyBox" style="display:none; margin-top:12px;">
+          <div class="muted" style="margin-bottom:6px;">Past Rounds (tap to open)</div>
+          <div id="history" class="list"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -237,6 +249,35 @@
       });
     }
 
+    function addGuessRows(box, round, extraClass = '') {
+      const row = (left, right, won) => {
+        const d = document.createElement('div');
+        d.className = `guessRow ${extraClass}${won ? ' won' : ''}`;
+        if (won && extraClass) d.classList.add('winner');
+        const a = document.createElement('span'), b = document.createElement('span');
+        a.textContent = left; b.textContent = right;
+        d.append(a, b); box.appendChild(d);
+      };
+      round.guesses.forEach(g => row(`${g.won ? '🏆 ' : ''}${g.name}: ${g.guess}`, g.off === 0 ? 'Exact! 🎯' : `off by ${g.off}`, g.won));
+      round.missed.forEach(name => row(name, 'no guess'));
+    }
+
+    let shownRounds = '';
+    function renderHistory(history) {
+      const key = history.map(h => h.round).join();
+      if (key === shownRounds) return; // leave opened rounds open
+      shownRounds = key;
+      $('historyBox').style.display = history.length ? '' : 'none';
+      const list = $('history'); list.innerHTML = '';
+      [...history].reverse().forEach(h => {
+        const d = document.createElement('details'); d.className = 'li';
+        const s = document.createElement('summary'); s.textContent = `Round ${h.round}: ${h.prompt}`;
+        const p = document.createElement('p'); p.textContent = h.answer;
+        d.append(s, p); addGuessRows(d, h);
+        list.appendChild(d);
+      });
+    }
+
     function renderGuessesAnon(guessesByName, revealed) {
       const list = $('guesses'); list.innerHTML = '';
       const entries = Object.entries(guessesByName || {});
@@ -248,13 +289,9 @@
         list.appendChild(d);
         return;
       }
-      // After reveal, show names + values
-      entries.forEach(([name, val]) => {
-        const d = document.createElement('div');
-        d.className = 'li';
-        d.textContent = `${name}: ${val}`;
-        list.appendChild(d);
-      });
+      // After reveal: names, values and how far off, closest first
+      const last = (state.history || []).at(-1);
+      if (last) addGuessRows(list, last, 'li');
     }
 
     function updateUI() {
@@ -322,6 +359,7 @@
 
       // Render guesses anonymously until reveal
       renderGuessesAnon(state.guessesByName, state.revealed);
+      renderHistory(state.history || []);
     }
 
     socket.on('connect', () => {
